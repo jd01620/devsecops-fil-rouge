@@ -5,3 +5,4 @@ __pycache__/
 .venv/
 .env
 gitleaks.json
+trivy-deps.json
