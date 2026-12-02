@@ -30,7 +30,8 @@ jobs:
       - name: Annonce
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: echo "Build de la PR : $PR_TITLE"
+        run: |
+          echo "Build de la PR : $PR_TITLE"
 
       # Règle 6 : plus de curl | bash, plus de || true.
       - name: Tests
