@@ -9,7 +9,7 @@ app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY")
 
 PAYMENT_API_KEY = os.environ.get("PAYMENT_API_KEY")
 
-DB = "cantine.db"
+DB = os.environ.get("CANTINE_DB", "cantine.db")
 
 
 def init_db():

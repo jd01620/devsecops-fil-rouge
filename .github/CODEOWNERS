@@ -1,0 +1,6 @@
+# Toute modification demande la revue d'un propriétaire.
+# Ajoutez les comptes GitHub de l'équipe (collaborateurs du fork, avec droit d'écriture).
+*                @jd01620
+/.github/        @jd01620
+/infra/          @jd01620
+/k8s/            @jd01620

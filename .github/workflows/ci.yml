@@ -87,4 +87,31 @@ jobs:
           aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
           fs --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 /src/app
 
+  # Atelier, séance 6 : l'infrastructure et le déploiement sont vérifiés à chaque PR.
+  # Les exceptions acceptées sont dans le code : #checkov:skip et .trivyignore, datées.
+  iac:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkov (infra et k8s)
+        run: >
+          docker run --rm
+          -v "$GITHUB_WORKSPACE:/src"
+          bridgecrew/checkov:3.4.5@sha256:122602cf32cc72286155d39f1f234b7b594818f7b8d7fdf490701620e521368b
+          -d /src/infra -d /src/k8s --compact --quiet
+
+      - name: Trivy config (CRITICAL et HIGH)
+        env:
+          TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+        run: |
+          for dossier in infra k8s; do
+            docker run --rm -v "$GITHUB_WORKSPACE:/src" "$TRIVY_IMAGE" \
+              config --severity CRITICAL,HIGH --exit-code 1 \
+              --ignorefile /src/.trivyignore "/src/$dossier"
+          done
+
   # Règle 7 : l'étape « Build et push » est supprimée, refaite proprement au TP 5.
