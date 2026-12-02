@@ -1,0 +1,9 @@
+# Exceptions acceptées (atelier, séance 6). Chaque ligne a une justification et une date d'expiration :
+# passé cette date, Trivy signale de nouveau le constat et le pipeline redevient rouge.
+
+# Sortie HTTPS (443) vers Internet : nécessaire pour SSM, Secrets Manager, S3 et le registre d'images.
+# À remplacer par des VPC endpoints. Revue le 2027-06-30.
+AWS-0104 exp:2027-06-30
+
+# Pas de journalisation des accès au bucket dans ce projet école. Revue le 2027-06-30.
+AWS-0089 exp:2027-06-30

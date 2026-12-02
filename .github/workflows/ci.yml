@@ -1,42 +1,117 @@
 name: CI
 
+# Règle 1 : pull_request (code du contributeur, sans secrets, jeton en lecture)
+# et push sur main. Plus jamais pull_request_target.
 on:
-  pull_request_target:
-    types: [opened, synchronize]
+  pull_request:
   push:
     branches: [main]
 
-permissions: write-all
-
-env:
-  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+# Règle 2 : lecture seule par défaut pour tous les jobs.
+# Règle 3 : aucun secret au niveau global.
+permissions:
+  contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      # Règle 4 : le titre de la PR passe par une variable d'environnement,
+      # jamais par une expression dans le script.
       - name: Annonce
-        run: echo "Build de la PR ${{ github.event.pull_request.title }}"
-
-      - uses: tj-actions/changed-files@v45
-
-      - name: Installer l'outil de lint
-        run: curl -sSL https://example.com/install-lint.sh | bash
-
-      - name: Debug
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
-          env
-          echo "$AWS_SECRET_ACCESS_KEY" | base64 | base64
+          echo "Build de la PR : $PR_TITLE"
 
+      # Règle 6 : plus de curl | bash, plus de || true.
       - name: Tests
-        run: pip install -r app/requirements.txt && python -m pytest || true
-
-      - name: Build et push
         run: |
-          docker build -t ${{ secrets.DOCKERHUB_USER }}/cantine:latest .
-          echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u ${{ secrets.DOCKERHUB_USER }} --password-stdin
-          docker push ${{ secrets.DOCKERHUB_USER }}/cantine:latest
+          pip install -r app/requirements.txt pytest==9.2.0
+          python -m pytest
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # tout l'historique, pas seulement le dernier commit
+          persist-credentials: false
+
+      - name: gitleaks (historique Git)
+        run: >
+          docker run --rm
+          -v "$GITHUB_WORKSPACE:/repo"
+          -e GIT_CONFIG_PARAMETERS="'safe.directory=*'"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git --redact -v --log-opts=HEAD /repo
+
+  sast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Semgrep (échoue sur une règle ERROR)
+        run: >
+          docker run --rm
+          -v "$GITHUB_WORKSPACE:/src"
+          semgrep/semgrep:1.185.0@sha256:67518c174185a2043fdbed16c70631b79209499b3671178e7194379b48295a0d
+          semgrep scan --config p/python --config p/flask
+          --severity ERROR --error --metrics=off /src/app
+
+  sca:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Trivy (dépendances CRITICAL et HIGH corrigeables)
+        run: >
+          docker run --rm
+          -v "$GITHUB_WORKSPACE:/src"
+          aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+          fs --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 /src/app
+
+  # Atelier, séance 6 : l'infrastructure et le déploiement sont vérifiés à chaque PR.
+  # Les exceptions acceptées sont dans le code : #checkov:skip et .trivyignore, datées.
+  iac:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkov (infra et k8s)
+        run: >
+          docker run --rm
+          -v "$GITHUB_WORKSPACE:/src"
+          bridgecrew/checkov:3.4.5@sha256:122602cf32cc72286155d39f1f234b7b594818f7b8d7fdf490701620e521368b
+          -d /src/infra -d /src/k8s --compact --quiet
+
+      - name: Trivy config (CRITICAL et HIGH)
+        env:
+          TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+        run: |
+          for dossier in infra k8s; do
+            docker run --rm -v "$GITHUB_WORKSPACE:/src" "$TRIVY_IMAGE" \
+              config --severity CRITICAL,HIGH --exit-code 1 \
+              --ignorefile /src/.trivyignore "/src/$dossier"
+          done
+
+  # Règle 7 : l'étape « Build et push » est supprimée, refaite proprement au TP 5.

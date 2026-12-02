@@ -1,15 +1,15 @@
+import os
 import sqlite3
-import subprocess
 
 import yaml
 from flask import Flask, jsonify, request
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = "cantine-2024-Xq9vL2mR7tB4wK8z"
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY")
 
-PAYMENT_API_KEY = "pay_7f3c9a1e4b2d8f6a0c5e9b1d3f7a2c4e"
+PAYMENT_API_KEY = os.environ.get("PAYMENT_API_KEY")
 
-DB = "cantine.db"
+DB = os.environ.get("CANTINE_DB", "cantine.db")
 
 
 def init_db():
@@ -29,23 +29,22 @@ def health():
 def menus():
     day = request.args.get("day", "lundi")
     conn = sqlite3.connect(DB)
-    rows = conn.execute(f"SELECT name, price FROM menus WHERE day = '{day}'").fetchall()
+    rows = conn.execute("SELECT name, price FROM menus WHERE day = ?", (day,)).fetchall()
     return jsonify(rows)
-
-
-@app.route("/ping")
-def ping():
-    host = request.args.get("host", "localhost")
-    result = subprocess.run(f"ping -c 1 {host}", shell=True, capture_output=True, text=True)
-    return result.stdout
 
 
 @app.route("/import", methods=["POST"])
 def import_menus():
-    data = yaml.load(request.data, Loader=yaml.Loader)
+    data = yaml.safe_load(request.data)
     return {"imported": len(data)}
 
 
 if __name__ == "__main__":
     init_db()
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    # 0.0.0.0 est nécessaire : l'application tourne dans un conteneur et doit être
+    # joignable via le port publié. L'exposition réelle est contrôlée par Docker/K8s.
+    app.run(  # nosemgrep: python.flask.security.audit.app-run-param-config.avoid_app_run_with_bad_host
+        host="0.0.0.0",
+        port=5000,
+        debug=os.environ.get("FLASK_DEBUG") == "1",
+    )
